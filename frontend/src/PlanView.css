@@ -1,0 +1,456 @@
+/* Floor plan: dark theme, scoped to .plan-view. */
+.plan-view {
+  --pv-bg: #15180f;
+  --pv-surface: #1e2217;
+  --pv-surface-2: #272c1f;
+  --pv-border: #3a4030;
+  --pv-text: #e8ebe0;
+  --pv-muted: #9aa48c;
+  --pv-radius: 10px;
+  --pv-shelf: #272c1f;
+
+  min-height: 100svh;
+  box-sizing: border-box;
+  padding: 20px;
+  background: var(--pv-bg);
+  color: var(--pv-text);
+  text-align: left;
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Let the plan fill the window instead of the default centred column. */
+body:has(.plan-view) {
+  background: #15180f;
+}
+#root:has(.plan-view) {
+  width: auto;
+  border: 0;
+  text-align: left;
+}
+
+.plan-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.plan-header h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--pv-text);
+}
+.plan-refresh {
+  background: var(--pv-surface-2);
+  color: var(--pv-text);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius);
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.plan-refresh:hover {
+  border-color: var(--pv-muted);
+}
+
+.plan-status {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: var(--pv-radius);
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  color: var(--pv-muted);
+  font-size: 14px;
+}
+.plan-status.offline {
+  color: hsl(0, 70%, 78%);
+  border-color: hsla(0, 60%, 55%, 0.6);
+  background: hsla(0, 60%, 45%, 0.18);
+}
+
+/* ---- Layout -------------------------------------------------------------
+   Two equal columns at every width. DOM order is top row (7 -> 2) then bottom
+   row (8 -> 16); row-reverse puts 8 -> 16 on the left and 7 -> 2 on the right. */
+.floor {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 16px;
+  padding: 16px;
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius);
+}
+
+.floor-row {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* One aisle = the strip plus its shelf bar underneath. */
+.aisle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lane {
+  min-height: 44px;
+  padding: 8px 14px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px dashed transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pv-muted);
+  box-sizing: border-box;
+}
+.lane.has-cages {
+  border-style: solid;
+}
+
+.lane-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.lane.empty .lane-label {
+  opacity: 0.7;
+}
+
+/* Cage icons, 3D spin and per-lane layout: identical to RF. The block sits on the
+   right of the strip (the lane is space-between); icons draw in the lane's tint colour. */
+@keyframes cage-turn {
+  from { transform: perspective(300px) rotateY(0deg); }
+  to   { transform: perspective(300px) rotateY(360deg); }
+}
+.cage-spin { animation: cage-turn 3.5s linear infinite; transform-origin: 50% 50%; }
+@media (prefers-reduced-motion: reduce) { .cage-spin { animation: none; } }
+
+.lane-cages { display: flex; flex-wrap: wrap; justify-content: center; gap: 1px; line-height: 1; }
+.lane-cages .cage-icon { display: block; }
+.lane-more { text-align: center; font-size: 0.62rem; font-weight: 700; }
+
+.shelf {
+  height: 8px;
+  background: var(--pv-shelf);
+  border-radius: 6px;
+}
+
+.plan-total {
+  margin: 12px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--pv-text);
+}
+
+/* ---- Department bar + aisle assignment ------------------------------------ */
+.dept-bar {
+  margin-bottom: 16px;
+}
+.dept-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dept-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--pv-text);
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.dept-chip:hover {
+  border-color: var(--pv-muted);
+}
+.dept-chip[aria-pressed='true'] {
+  background: var(--pv-surface-2);
+  border-color: var(--chip);
+  box-shadow: 0 0 0 2px var(--chip);
+}
+.dept-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--chip);
+}
+/* One framed group per department: colour dot + name, then its edit / delete controls. */
+.dept-chips {
+  gap: 12px;
+}
+.dept-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 3px;
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  border-radius: 10px;
+}
+.dept-item:hover {
+  border-color: var(--pv-muted);
+}
+/* The selected department highlights its whole frame. */
+.dept-item:has(.dept-chip[aria-pressed='true']) {
+  background: var(--pv-surface-2);
+  border-color: var(--chip);
+  box-shadow: 0 0 0 2px var(--chip);
+}
+/* Inside a frame the name button is borderless; the frame carries the outline. */
+.dept-item .dept-chip,
+.dept-item .dept-chip:hover,
+.dept-item .dept-chip[aria-pressed='true'] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.dept-icon {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  color: var(--pv-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dept-icon:hover:not(:disabled) {
+  color: var(--pv-text);
+  border-color: var(--pv-border);
+}
+.dept-icon.danger:hover:not(:disabled) {
+  color: hsl(0, 70%, 78%);
+  border-color: hsla(0, 60%, 55%, 0.6);
+}
+.dept-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dept-new {
+  color: var(--pv-muted);
+  border-style: dashed;
+}
+.dept-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dept-form input[type='text'] {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 5px 10px;
+  color: var(--pv-text);
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  border-radius: 8px;
+}
+.dept-form input[type='color'] {
+  width: 32px;
+  height: 30px;
+  padding: 0 2px;
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dept-form button {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 5px 12px;
+  color: var(--pv-text);
+  background: var(--pv-surface-2);
+  border: 1px solid var(--pv-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dept-form button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dept-form .dept-cancel {
+  background: transparent;
+  color: var(--pv-muted);
+}
+.dept-hint {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  color: var(--pv-muted);
+}
+.dept-hint.error {
+  color: hsl(0, 70%, 78%);
+}
+
+.lane {
+  cursor: pointer;
+}
+.lane:focus-visible {
+  outline: 2px solid var(--pv-muted);
+  outline-offset: 1px;
+}
+
+/* Consecutive aisles of one department: one block, no gaps, one solid border in
+   the department colour (set inline), no fill. Each lane keeps its own cage tint.
+   Only the block's outer corners are rounded. */
+.dept-group {
+  display: flex;
+  flex-direction: column;
+  border: 2px solid;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.lane.in-group {
+  border: 0;
+  border-radius: 0;
+}
+
+/* Forecast line under a department's main block, in the department colour. */
+.dept-forecast {
+  margin: 4px 2px 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+/* "N of M on cages" line under a department's main block. */
+.dept-active {
+  margin: 4px 2px 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.dept-active + .dept-forecast {
+  margin-top: 0;
+}
+/* The global `font: 18px/145%` inherits a fixed 26px line height; keep these caption lines compact. */
+.dept-active,
+.dept-forecast {
+  line-height: 1.35;
+}
+/* Actual finish sits directly under the forecast line. */
+.dept-forecast + .dept-actual,
+.dept-active + .dept-actual {
+  margin-top: 0;
+}
+.dept-forecast.none {
+  opacity: 0.7;
+  font-weight: 500;
+}
+.plan-actions {
+  display: flex;
+  gap: 8px;
+}
+.plan-refresh:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* Staff placed in a department: centred over its block, clicks pass through to aisles. */
+.dept-group {
+  position: relative;
+}
+/* People area sits below the department label (top: 18px) so the two never overlap. */
+.staff-overlay {
+  position: absolute;
+  inset: 18px 0 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  gap: 4px 14px;
+  pointer-events: none;
+}
+
+/* Department name pinned to the block's top-centre, above the people and the lanes. */
+.dept-label {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.9),
+    0 0 3px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+/* A staffed block is tall enough for label + figure + name, so nothing is clipped;
+   its lanes stretch to fill any extra height. */
+.dept-group.has-staff {
+  min-height: 72px;
+}
+.dept-group.has-staff > .lane {
+  flex: 1 0 auto;
+}
+.staff-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  color: var(--pv-text);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+.person-icon {
+  width: 18px;
+  height: 22px;
+  display: block;
+}
+.staff-name {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.lane.in-group:focus-visible {
+  outline-offset: -3px;
+}
+
+/* App-level page switcher (rendered above the plan). */
+#root:has(.plan-view) .app-nav {
+  background: #15180f;
+}
+.app-nav {
+  display: flex;
+  gap: 6px;
+  padding: 10px 20px 0;
+}
+.app-nav button {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  border: 1px solid #3a4030;
+  background: #1e2217;
+  color: #9aa48c;
+  cursor: pointer;
+}
+.app-nav button[aria-pressed='true'] {
+  background: #272c1f;
+  color: #e8ebe0;
+}

@@ -11,6 +11,9 @@ Config comes from environment variables (loaded from backend/.env if present):
 import logging
 import os
 import re
+import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -23,10 +26,25 @@ load_dotenv(Path(__file__).resolve().parent.parent / '.env')
 
 TIMEOUT = 15  # seconds per request
 MAX_PAGES = 50  # safety cap if the report is paginated
+CACHE_SECONDS = 60  # one RF fetch serves every endpoint (cages, staffing, plan, forecasts, actuals)
+
+_cache = {'at': 0.0, 'cages': None, 'running': None}
+_cache_lock = threading.Lock()  # also guards _session (requests.Session isn't thread-safe)
+
+# Logged-in RF session kept between fetches: log in once, re-login only when RF says
+# the session expired (401/403) or the config changed.
+_session = {'session': None, 'key': None}
+# After a failed login (e.g. RF's 429 throttle) don't try again for this long; repeat the error.
+LOGIN_BACKOFF_SECONDS = 60
+_login_failure = {'at': 0.0, 'error': None}
 
 
 class RefeedingError(Exception):
     """Raised when config is missing, login fails or the report can't be read."""
+
+
+class RefeedingAuthError(RefeedingError):
+    """RF refused the request as not logged in / not allowed (HTTP 401/403)."""
 
 
 def _config():
@@ -93,7 +111,7 @@ def _fetch_cages(session, base):
         except requests.RequestException as exc:
             raise RefeedingError(f'Cage report request failed: {exc}') from exc
         if r.status_code in (401, 403):
-            raise RefeedingError(f'Not allowed to read the cage report (HTTP {r.status_code}). Check the account.')
+            raise RefeedingAuthError(f'Not allowed to read the cage report (HTTP {r.status_code}). Check the account.')
         if not r.ok:
             raise RefeedingError(f'Cage report failed (HTTP {r.status_code}): {r.text[:200]}')
         try:
@@ -117,8 +135,128 @@ def _fetch_cages(session, base):
     return cages
 
 
-def summarise_cages(cages):
-    """Unfinished cages only (end_at empty), summed planned_minutes per aisle number."""
+def _fetch_running(session, base):
+    """GET /api/graph/running/ -> list of {cage_id, aisle_label, running, ...}.
+
+    Best effort: the running flags only decorate the plan, so any failure here is
+    logged and returns None ("unknown") instead of failing the whole cage report.
+    """
+    try:
+        r = session.get(f'{base}/api/graph/running/', timeout=TIMEOUT)
+        r.raise_for_status()
+        data = r.json()
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning('Running cages unavailable: %s', exc)
+        return None
+    if isinstance(data, dict):  # tolerate a paginated / wrapped shape
+        data = data.get('results', data.get('cages'))
+    if not isinstance(data, list):
+        logger.warning('Running cages: unexpected response shape')
+        return None
+    return data
+
+
+def summarise_running(rows):
+    """Count cages with running: true per aisle number, e.g. {"10": 1, "12": 1}."""
+    counts = {}
+    for row in rows or []:
+        if not isinstance(row, dict) or row.get('running') is not True:
+            continue
+        aisle = normalise_aisle(row.get('aisle_label'))
+        if aisle:
+            counts[aisle] = counts.get(aisle, 0) + 1
+    return counts
+
+
+def _drop_session():
+    if _session['session'] is not None:
+        _session['session'].close()
+    _session.update(session=None, key=None)
+
+
+def _logged_in_session(base, user, password):
+    """The kept RF session, logging in only if there isn't one (or the config changed)."""
+    key = (base, user, password)
+    if _session['session'] is None or _session['key'] != key:
+        _drop_session()
+        failed = _login_failure['error']
+        if failed is not None and time.monotonic() - _login_failure['at'] < LOGIN_BACKOFF_SECONDS:
+            raise RefeedingError(f'{failed} (not retrying for {LOGIN_BACKOFF_SECONDS}s)')
+        session = requests.Session()
+        try:
+            _login(session, base, user, password)
+        except RefeedingError as exc:
+            session.close()
+            _login_failure.update(at=time.monotonic(), error=str(exc))
+            raise
+        except Exception:
+            session.close()
+            raise
+        _login_failure.update(at=0.0, error=None)
+        _session.update(session=session, key=key)
+        logger.info('Logged in to the refeeding app')
+    return _session['session']
+
+
+def _get_feed():
+    """Fetch the raw cage list plus the running list, reusing a successful result for
+    CACHE_SECONDS, over a kept logged-in session.
+
+    The refeeding app throttles logins (HTTP 429), so: one cached result serves every
+    endpoint, and the session is reused across fetches. If RF answers 401/403 (session
+    expired), log in once more and retry. Failures are never cached.
+    """
+    with _cache_lock:
+        if _cache['cages'] is not None and time.monotonic() - _cache['at'] < CACHE_SECONDS:
+            return _cache['cages'], _cache['running']
+        base, user, password = _config()
+        session = _logged_in_session(base, user, password)
+        try:
+            cages = _fetch_cages(session, base)
+        except RefeedingAuthError:
+            _drop_session()  # expired: one fresh login, one retry
+            session = _logged_in_session(base, user, password)
+            try:
+                cages = _fetch_cages(session, base)
+            except RefeedingAuthError:
+                _drop_session()
+                raise
+        running = _fetch_running(session, base)  # same session; None if unavailable
+        _cache.update(at=time.monotonic(), cages=cages, running=running)
+        return cages, running
+
+
+def _get_cages():
+    return _get_feed()[0]
+
+
+def fetch_cage_report():
+    """The raw cage report (finished and unfinished cages). Raises RefeedingError on failure."""
+    return _get_cages()
+
+
+def _parse_time(value):
+    """ISO-8601 string ('2026-11-15T05:08:44Z') -> aware UTC datetime, or None."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _whole(value):
+    return int(value) if float(value).is_integer() else value  # 180.0 -> 180
+
+
+def summarise_cage_details(cages, now=None):
+    """Unfinished cages only (end_at empty), grouped by aisle number.
+
+    Returns {"8": {"minutes": 180, "cage_count": 3, "oldest_age_seconds": 5400}, ...}.
+    oldest_age_seconds = now - earliest created_at in that aisle (None if no usable created_at).
+    """
+    now = now or datetime.now(timezone.utc)
     totals, skipped = {}, 0
     for cage in cages:
         if not isinstance(cage, dict) or cage.get('end_at'):
@@ -131,11 +269,51 @@ def summarise_cages(cages):
         if not aisle or minutes is None:
             skipped += 1
             continue
-        totals[aisle] = totals.get(aisle, 0) + minutes
+        entry = totals.setdefault(aisle, {'minutes': 0, 'cage_count': 0, 'oldest': None})
+        entry['minutes'] += minutes
+        entry['cage_count'] += 1
+        created = _parse_time(cage.get('created_at'))
+        if created and (entry['oldest'] is None or created < entry['oldest']):
+            entry['oldest'] = created
     if skipped:
         logger.warning('Cage report: skipped %s unfinished cage(s) with no aisle or planned_minutes', skipped)
-    # whole numbers stay ints: {"8": 180}
-    return {k: int(v) if float(v).is_integer() else v for k, v in totals.items()}
+    return {
+        aisle: {
+            'minutes': _whole(e['minutes']),
+            'cage_count': e['cage_count'],
+            'oldest_age_seconds': max(0, int((now - e['oldest']).total_seconds())) if e['oldest'] else None,
+        }
+        for aisle, e in totals.items()
+    }
+
+
+def summarise_cages(cages):
+    """Unfinished cages only (end_at empty), summed planned_minutes per aisle number."""
+    return {aisle: e['minutes'] for aisle, e in summarise_cage_details(cages).items()}
+
+
+def fetch_cage_details_by_aisle(raise_errors=True):
+    """Like fetch_cage_minutes_by_aisle(), but each aisle maps to
+    {"minutes", "cage_count", "oldest_age_seconds", "running"}.
+
+    running = cages in that aisle RF currently marks running (0 if none, or if RF's
+    running list couldn't be read).
+
+    raise_errors=False -> logs the reason and returns None (so callers can tell
+    "feeding app unreachable" apart from "no unfinished cages" = {}).
+    """
+    try:
+        cages, running_rows = _get_feed()
+        details = summarise_cage_details(cages)
+        running = summarise_running(running_rows)
+        for aisle, entry in details.items():
+            entry['running'] = running.get(aisle, 0)
+        return details
+    except RefeedingError as exc:
+        if raise_errors:
+            raise
+        logger.error('Refeeding fetch failed: %s', exc)
+        return None
 
 
 def fetch_cage_minutes_by_aisle(raise_errors=True):
@@ -145,10 +323,7 @@ def fetch_cage_minutes_by_aisle(raise_errors=True):
     raise_errors=False -> logs the reason and returns {} (safe to call from a view).
     """
     try:
-        base, user, password = _config()
-        with requests.Session() as session:
-            _login(session, base, user, password)
-            return summarise_cages(_fetch_cages(session, base))
+        return summarise_cages(_get_cages())
     except RefeedingError as exc:
         if raise_errors:
             raise

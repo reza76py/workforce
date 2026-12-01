@@ -84,3 +84,106 @@ th {
   color: var(--text-h);
   font-weight: 600;
 }
+
+/* ---- Staff management ---------------------------------------------------- */
+.staff-add {
+  margin-bottom: 12px;
+}
+.demand-form label.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+.staff-table td input,
+.staff-table td select {
+  font: inherit;
+  font-size: 14px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.staff-table td input[type='checkbox'] {
+  width: auto;
+}
+.staff-table tr.inactive td:not(.row-actions) {
+  opacity: 0.55;
+}
+.staff-table tr.editing td {
+  background: var(--accent-bg);
+}
+.row-actions {
+  white-space: nowrap;
+  width: 1%;
+}
+.row-actions button {
+  margin-left: 0;
+}
+.row-actions button,
+.link-button {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 10px;
+  margin-left: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+.row-actions button.secondary,
+.link-button {
+  background: transparent;
+  color: var(--text-h);
+  border-color: var(--border);
+}
+.row-actions button.danger {
+  background: transparent;
+  color: #c0392b;
+  border-color: #c0392b;
+}
+.row-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- History ------------------------------------------------------------- */
+.history-sub {
+  margin: -4px 0 16px;
+  font-size: 0.9em;
+  opacity: 0.75;
+}
+.history-empty {
+  margin: 8px 0;
+  opacity: 0.8;
+}
+.history-table {
+  font-size: 0.95em;
+  font-variant-numeric: tabular-nums;
+}
+.history-table .num {
+  text-align: right;
+}
+.history-table .nowrap {
+  white-space: nowrap;
+}
+.dept-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+.history-table .gap {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.history-table .gap.over {
+  color: #c0392b;
+}
+.history-table .gap.under {
+  color: #1e8449;
+}

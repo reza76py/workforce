@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 
-const API = 'http://127.0.0.1:8000/api'
+const API = '/api'
 
-const EMPTY = { zone: '', date: '', hour: '', expected_customers: '', cages_waiting: '' }
+const EMPTY = { department: '', date: '', hour: '', expected_customers: '', cages_waiting: '' }
 
 const FIELD_LABELS = {
-  zone: 'Zone',
+  department: 'Department',
   date: 'Date',
   hour: 'Hour',
   expected_customers: 'Expected customers',
@@ -23,20 +23,20 @@ function formatErrors(data) {
 }
 
 function DemandForm() {
-  const [zones, setZones] = useState([])
-  const [zonesError, setZonesError] = useState(null)
+  const [departments, setDepartments] = useState([])
+  const [departmentsError, setDepartmentsError] = useState(null)
   const [form, setForm] = useState(EMPTY)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState(null) // { type: 'success' | 'error', lines: [...] }
 
   useEffect(() => {
-    fetch(`${API}/zones/`)
+    fetch(`${API}/departments/`)
       .then((res) => {
         if (!res.ok) throw new Error(`Server responded ${res.status}`)
         return res.json()
       })
-      .then(setZones)
-      .catch((err) => setZonesError(err.message))
+      .then(setDepartments)
+      .catch((err) => setDepartmentsError(err.message))
   }, [])
 
   const update = (field) => (e) => setForm({ ...form, [field]: e.target.value })
@@ -50,7 +50,7 @@ function DemandForm() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          zone: Number(form.zone),
+          department: Number(form.department),
           date: form.date,
           hour: Number(form.hour),
           expected_customers: Number(form.expected_customers),
@@ -59,12 +59,12 @@ function DemandForm() {
       })
       const data = await res.json().catch(() => null)
       if (res.ok) {
-        const zoneName = zones.find((z) => z.id === data.zone)?.name ?? data.zone
+        const departmentName = departments.find((d) => d.id === data.department)?.name ?? data.department
         setMessage({
           type: 'success',
-          lines: [`Saved: ${zoneName}, ${data.date} at ${String(data.hour).padStart(2, '0')}:00.`],
+          lines: [`Saved: ${departmentName}, ${data.date} at ${String(data.hour).padStart(2, '0')}:00.`],
         })
-        setForm({ ...EMPTY, zone: form.zone, date: form.date }) // keep zone + date for quick entry
+        setForm({ ...EMPTY, department: form.department, date: form.date }) // keep department + date for quick entry
       } else {
         setMessage({ type: 'error', lines: formatErrors(data) })
       }
@@ -78,15 +78,15 @@ function DemandForm() {
   return (
     <section className="card">
       <h2>Enter demand</h2>
-      {zonesError && <p className="status error">Could not load zones: {zonesError}</p>}
+      {departmentsError && <p className="status error">Could not load departments: {departmentsError}</p>}
       <form className="demand-form" onSubmit={handleSubmit}>
         <label>
-          Zone
-          <select value={form.zone} onChange={update('zone')} required>
-            <option value="">Select a zone…</option>
-            {zones.map((z) => (
-              <option key={z.id} value={z.id}>
-                {z.name}
+          Department
+          <select value={form.department} onChange={update('department')} required>
+            <option value="">Select a department…</option>
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
               </option>
             ))}
           </select>

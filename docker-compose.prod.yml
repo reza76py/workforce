@@ -1,0 +1,60 @@
+services:
+  db:
+    # Django 6.1 requires MySQL 8.4+ (8.0 is rejected at connect time).
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    command:
+      - --innodb-buffer-pool-size=64M
+      - --innodb-log-buffer-size=8M
+      - --performance-schema=OFF
+      - --max-connections=40
+      - --table-open-cache=200
+      - --skip-name-resolve
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    mem_limit: 512m
+    volumes:
+      - mysql_data:/var/lib/mysql
+    expose:
+      - "3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+  backend:
+    image: ghcr.io/reza76py/workforce-backend:latest
+    restart: unless-stopped
+    env_file: ./.env
+    command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 1 --threads 4 --worker-class gthread --timeout 120
+    volumes:
+      - backend_data:/app/data
+      - backend_static:/app/staticfiles
+    expose:
+      - "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "check"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+  frontend:
+    image: ghcr.io/reza76py/workforce-frontend:latest
+    restart: unless-stopped
+    ports:
+      - "8084:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+volumes:
+  backend_data:
+  backend_static:
+  mysql_data:

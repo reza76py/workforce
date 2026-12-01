@@ -1,0 +1,10 @@
+# Keep local-only and secret files out of the image.
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+db.sqlite3
+data/
+staticfiles/

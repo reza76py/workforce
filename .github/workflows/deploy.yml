@@ -1,0 +1,81 @@
+name: Deploy Staff Plan
+on:
+  push:
+    branches: [main]
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build & push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile.prod
+          push: true
+          tags: ghcr.io/reza76py/workforce-backend:latest
+      - name: Build & push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile.prod
+          push: true
+          tags: ghcr.io/reza76py/workforce-frontend:latest
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+    steps:
+      - name: Start SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SERVER_SSH_KEY }}
+      - name: Add server host key
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
+      - name: Deploy on production server (pull only, no build)
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} bash << EOF
+            set -e
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            {
+              echo "DJANGO_DEBUG=false"
+              echo "DJANGO_SECRET_KEY=${{ secrets.SECRET_KEY }}"
+              echo "DJANGO_ALLOWED_HOSTS=staffplan.rezteche.com"
+              echo "DJANGO_CSRF_TRUSTED_ORIGINS=https://staffplan.rezteche.com"
+              echo "DJANGO_SECURE_COOKIES=true"
+              echo "DB_ENGINE=mysql"
+              echo "DB_HOST=db"
+              echo "DB_PORT=3306"
+              echo "DB_NAME=workforce"
+              echo "DB_USER=workforce"
+              echo "DB_PASSWORD=${{ secrets.DB_PASSWORD }}"
+              echo "REFEEDING_BASE_URL=https://refeeding.rezteche.com"
+              echo "REFEEDING_USERNAME=${{ secrets.REFEEDING_USERNAME }}"
+              echo "REFEEDING_PASSWORD=${{ secrets.REFEEDING_PASSWORD }}"
+              echo "ENABLE_SCHEDULER=true"
+              echo "TZ=Australia/Brisbane"
+            } > /var/www/workforce/.env
+            chmod 600 /var/www/workforce/.env
+            cd /var/www/workforce
+            git fetch origin main
+            git reset --hard origin/main
+            docker compose -f docker-compose.prod.yml pull
+            docker compose -f docker-compose.prod.yml up -d
+            docker compose -f docker-compose.prod.yml exec -T backend python manage.py migrate --noinput
+            docker compose -f docker-compose.prod.yml exec -T backend python manage.py collectstatic --noinput
+            docker compose -f docker-compose.prod.yml restart backend
+            docker logout ghcr.io
+            docker compose -f docker-compose.prod.yml ps
+          EOF

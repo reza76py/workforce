@@ -1,4 +1,4 @@
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 
 
@@ -14,16 +14,13 @@ class Employee(models.Model):
         MEDIUM = 'medium', 'Medium'
         BEGINNER = 'beginner', 'Beginner'
 
-    class EmploymentType(models.TextChoices):
-        FULL_TIME = 'full_time', 'Full time'
-        PART_TIME = 'part_time', 'Part time'
-        CASUAL = 'casual', 'Casual'
-
     name = models.CharField(max_length=100)
     experience_level = models.CharField(max_length=10, choices=ExperienceLevel.choices)
-    employment_type = models.CharField(max_length=10, choices=EmploymentType.choices)
+    # The shift this person works; all optional until rostering uses them.
+    work_day = models.DateField(null=True, blank=True)
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
     active = models.BooleanField(default=True)
-    max_hours_per_week = models.IntegerField()
 
     def __str__(self):
         return self.name
@@ -71,9 +68,13 @@ class EmployeeTaskSpeed(models.Model):
         return f'{self.employee} - {self.task_type}'
 
 
-class Zone(models.Model):
+hex_color = RegexValidator(r'^#[0-9a-fA-F]{6}$', 'Use a hex colour like #4f8cff.')
+
+
+class Department(models.Model):
     name = models.CharField(max_length=100, unique=True)
     base_staff = models.IntegerField()
+    color = models.CharField(max_length=7, default='#4f8cff', validators=[hex_color])
 
     def __str__(self):
         return self.name
@@ -86,8 +87,7 @@ class Aisle(models.Model):
         QUIET = 'quiet', 'Quiet'
 
     name = models.CharField(max_length=100, unique=True)
-    zone = models.ForeignKey(Zone, on_delete=models.CASCADE)
-    department = models.CharField(max_length=100)
+    department = models.ForeignKey(Department, on_delete=models.CASCADE)
     demand_level = models.CharField(max_length=10, choices=DemandLevel.choices)
 
     def __str__(self):
@@ -100,7 +100,7 @@ class Demand(models.Model):
         ML_PREDICTED = 'ml_predicted', 'ML predicted'
         ESTIMATED = 'estimated', 'Estimated'
 
-    zone = models.ForeignKey(Zone, on_delete=models.CASCADE)
+    department = models.ForeignKey(Department, on_delete=models.CASCADE)
     date = models.DateField()
     hour = models.IntegerField(validators=[MinValueValidator(0), MaxValueValidator(23)])
     expected_customers = models.IntegerField()
@@ -109,11 +109,11 @@ class Demand(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=['zone', 'date', 'hour'], name='unique_zone_date_hour'),
+            models.UniqueConstraint(fields=['department', 'date', 'hour'], name='unique_department_date_hour'),
         ]
 
     def __str__(self):
-        return f'{self.zone} {self.date} {self.hour:02d}:00'
+        return f'{self.department} {self.date} {self.hour:02d}:00'
 
 
 class Task(models.Model):
@@ -127,8 +127,8 @@ class Task(models.Model):
         ESTIMATED = 'estimated', 'Estimated'
         ML_PREDICTED = 'ml_predicted', 'ML predicted'
 
-    # Blank zone means the task is store-wide.
-    zone = models.ForeignKey(Zone, on_delete=models.CASCADE, null=True, blank=True)
+    # Blank department means the task is store-wide.
+    department = models.ForeignKey(Department, on_delete=models.CASCADE, null=True, blank=True)
     date = models.DateField()
     task_type = models.CharField(max_length=10, choices=TaskType.choices)
     minutes_required = models.IntegerField()
@@ -139,13 +139,13 @@ class Task(models.Model):
     source = models.CharField(max_length=20, choices=Source.choices, default=Source.MANAGER_ENTERED)
 
     def __str__(self):
-        zone = self.zone or 'Store-wide'
-        return f'{zone} {self.task_type} {self.date} ({self.minutes_required} min)'
+        department = self.department or 'Store-wide'
+        return f'{department} {self.task_type} {self.date} ({self.minutes_required} min)'
 
 
 class Assignment(models.Model):
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE)
-    zone = models.ForeignKey(Zone, on_delete=models.CASCADE)
+    department = models.ForeignKey(Department, on_delete=models.CASCADE)
     date = models.DateField()
     hour = models.IntegerField(validators=[MinValueValidator(0), MaxValueValidator(23)])
     reason = models.TextField(blank=True)
@@ -156,4 +156,25 @@ class Assignment(models.Model):
         ]
 
     def __str__(self):
-        return f'{self.employee} -> {self.zone} {self.date} {self.hour:02d}:00'
+        return f'{self.employee} -> {self.department} {self.date} {self.hour:02d}:00'
+
+
+class CageForecast(models.Model):
+    """Snapshot of when a department's waiting cages should be done on a given day."""
+
+    date = models.DateField()
+    department = models.ForeignKey(Department, on_delete=models.CASCADE)
+    cage_minutes = models.IntegerField()  # waiting cage minutes when the forecast was built
+    people_assigned = models.IntegerField()
+    # Null = no one assigned to cages (or no start time known), so no finish can be forecast.
+    forecast_finish = models.TimeField(null=True, blank=True)
+    actual_finish = models.TimeField(null=True, blank=True)  # filled in later
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['date', 'department'], name='unique_forecast_date_department'),
+        ]
+
+    def __str__(self):
+        return f'{self.department} {self.date}: finish {self.forecast_finish or "-"}'
