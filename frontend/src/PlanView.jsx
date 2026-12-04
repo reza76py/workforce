@@ -61,7 +61,35 @@ function groupRuns(numbers, assignments) {
   return runs
 }
 
-function Lane({ number, cage, assignment, grouped = false, onClick }) {
+// Who RF says is running each cage in this aisle: "member → cage → aisle".
+// A cage started with no name shows "no name" rather than a guess.
+function CageRunners({ runners, aisle }) {
+  return (
+    <span className="lane-runners">
+      {runners.map((r) => {
+        // WF's spelling when RF's name matched an employee; otherwise RF's name as given.
+        const name = r.employee_name ?? r.staff_name
+        return (
+          <span
+            key={r.cage_id ?? r.code}
+            className={`lane-runner${name ? '' : ' unnamed'}`}
+            title={
+              name
+                ? `${name} is running cage ${r.code} in aisle ${aisle}`
+                : `Cage ${r.code} in aisle ${aisle} is running; it was started without a name`
+            }
+          >
+            <PersonIcon />
+            <span className="lane-runner-name">{name ?? 'no name'}</span>
+            <span className="lane-runner-code">{r.code}</span>
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+function Lane({ number, cage, assignment, runners = [], grouped = false, onClick }) {
   const count = cage?.cage_count ?? 0
   const running = cage?.running ?? 0
   const cageText = cage
@@ -88,7 +116,10 @@ function Lane({ number, cage, assignment, grouped = false, onClick }) {
         }
       }}
     >
-      <span className="lane-label">Aisle {number}</span>
+      <span className="lane-head">
+        <span className="lane-label">Aisle {number}</span>
+        {runners.length > 0 && <CageRunners runners={runners} aisle={number} />}
+      </span>
       {/* Same icons and layout as RF; the first `running` icons spin (RF gives a count, not which cage). */}
       {count > 0 && <LaneCages count={count} running={running} />}
     </div>
@@ -164,9 +195,12 @@ function actualText(f) {
   return gap > 0 ? `${text} · +${gap} min over` : `${text} · −${-gap} min under`
 }
 
-function DepartmentGroup({ aisles, assignment, byAisle, onToggle, people, forecast, active }) {
+function DepartmentGroup({ aisles, assignment, byAisle, runnersByAisle, onCageIds, onToggle, people, forecast, active }) {
   const caption = forecastText(forecast)
   const actual = actualText(forecast)
+  // People RF shows on a running cage are drawn at that cage's aisle instead; everyone
+  // else stays in the department exactly as allocated.
+  const offCage = people?.filter((p) => !onCageIds.has(p.id)) ?? []
   return (
     <div className="aisle">
       <div className={`dept-group${people?.length > 0 ? ' has-staff' : ''}`} style={{ borderColor: assignment.color }} title={assignment.department_name}>
@@ -176,7 +210,7 @@ function DepartmentGroup({ aisles, assignment, byAisle, onToggle, people, foreca
             <span className="dept-label" style={{ color: assignment.color }}>
               {assignment.department_name}
             </span>
-            <StaffOverlay people={people} />
+            {offCage.length > 0 && <StaffOverlay people={offCage} />}
           </>
         )}
         {aisles.map((n) => (
@@ -185,12 +219,13 @@ function DepartmentGroup({ aisles, assignment, byAisle, onToggle, people, foreca
             number={n}
             cage={byAisle[String(n)]}
             assignment={assignment}
+            runners={runnersByAisle[String(n)]}
             grouped
             onClick={() => onToggle(n)}
           />
         ))}
       </div>
-      {/* Running cages vs people placed. Counts only: RF can't tell us which person runs which cage. */}
+      {/* Running cages in this department vs people placed here (who runs which cage shows on the aisles). */}
       {active && (
         <p
           className="dept-active"
@@ -570,6 +605,15 @@ function PlanView() {
   }
   const peopleByDept = Object.fromEntries((staffing?.departments ?? []).map((d) => [d.department_id, d.people]))
 
+  // Live from RF via /api/staffing/: running cages with who is on them, grouped by aisle,
+  // plus the employees matched to one (shown at that aisle, not in the department group).
+  const runnersByAisle = {}
+  const onCageIds = new Set()
+  for (const c of staffing?.running_cages ?? []) {
+    ;(runnersByAisle[c.aisle] ??= []).push(c)
+    if (c.employee_id != null) onCageIds.add(c.employee_id)
+  }
+
   // Running cages per department, summed over all its aisles (every block, both columns).
   const runningByDept = {}
   for (const [aisle, a] of Object.entries(assignments)) {
@@ -587,7 +631,15 @@ function PlanView() {
     runs.map((run) => {
       const first = run.aisles[0]
       if (run.deptId == null) {
-        return <Lane key={first} number={first} cage={byAisle[String(first)]} onClick={() => toggleAisle(first)} />
+        return (
+          <Lane
+            key={first}
+            number={first}
+            cage={byAisle[String(first)]}
+            runners={runnersByAisle[String(first)]}
+            onClick={() => toggleAisle(first)}
+          />
+        )
       }
       return (
         <DepartmentGroup
@@ -595,6 +647,8 @@ function PlanView() {
           aisles={run.aisles}
           assignment={assignments[String(first)]}
           byAisle={byAisle}
+          runnersByAisle={runnersByAisle}
+          onCageIds={onCageIds}
           onToggle={toggleAisle}
           people={staffRun[run.deptId] === run ? peopleByDept[run.deptId] : null}
           forecast={staffRun[run.deptId] === run ? forecasts[run.deptId] : null}

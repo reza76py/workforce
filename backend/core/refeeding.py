@@ -168,6 +168,31 @@ def summarise_running(rows):
     return counts
 
 
+def running_cages(rows):
+    """Cages with running: true, one dict each: {cage_id, code, aisle, staff_name}.
+
+    staff_name is who RF says is running the cage; a missing, null or blank name
+    (cage started without one) becomes None. Cages with no usable aisle are skipped,
+    as summarise_running() does, so names and spin counts always agree.
+    """
+    result = []
+    for row in rows or []:
+        if not isinstance(row, dict) or row.get('running') is not True:
+            continue
+        aisle = normalise_aisle(row.get('aisle_label'))
+        if not aisle:
+            continue
+        name = row.get('staff_name')
+        name = name.strip() if isinstance(name, str) else None
+        result.append({
+            'cage_id': row.get('cage_id'),
+            'code': row.get('code'),
+            'aisle': aisle,
+            'staff_name': name or None,
+        })
+    return result
+
+
 def _drop_session():
     if _session['session'] is not None:
         _session['session'].close()
@@ -233,6 +258,16 @@ def _get_cages():
 def fetch_cage_report():
     """The raw cage report (finished and unfinished cages). Raises RefeedingError on failure."""
     return _get_cages()
+
+
+def fetch_running_cages():
+    """running_cages() from the shared cached feed (no extra RF login).
+
+    Returns None when RF's running list couldn't be read (unknown, not "nothing running").
+    Raises RefeedingError if the feed itself is unavailable.
+    """
+    rows = _get_feed()[1]
+    return None if rows is None else running_cages(rows)
 
 
 def _parse_time(value):

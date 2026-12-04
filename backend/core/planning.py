@@ -6,7 +6,14 @@ from zoneinfo import ZoneInfo
 from django.db import transaction
 
 from .models import Aisle, CageForecast, Department, Employee
-from .refeeding import RefeedingError, _parse_time, fetch_cage_minutes_by_aisle, fetch_cage_report, normalise_aisle
+from .refeeding import (
+    RefeedingError,
+    _parse_time,
+    fetch_cage_minutes_by_aisle,
+    fetch_cage_report,
+    fetch_running_cages,
+    normalise_aisle,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,14 +120,68 @@ def staff_departments_by_cage(date):
             'people': people,
         })
 
+    unassigned = [{'id': e.id, 'name': e.name} for e in queue]
+    running, running_available = _running_cages_with_people(employees, plan['status'])
+
     return {
         'date': plan['date'],
         'status': plan['status'],
         'message': plan['message'],
         'total_cage_minutes': plan['total_cage_minutes'],
         'departments': rows,
-        'unassigned': [{'id': e.id, 'name': e.name} for e in queue],
+        'unassigned': unassigned,
+        # Live from RF: who is running which cage, where. The allocation above is unchanged;
+        # this only says which of those people (by employee_id) are on a cage right now.
+        'running_cages': running,
+        'running_available': running_available,
     }
+
+
+def _name_key(name):
+    """Case- and whitespace-insensitive key for matching RF staff names to employees."""
+    return ' '.join(str(name).split()).casefold()
+
+
+def _running_cages_with_people(employees, status):
+    """RF's running cages, each with its department (from the aisle mapping) and the
+    matching rostered employee, if any.
+
+    Returns (cages, available). A cage's employee_id is set only when its staff_name matches
+    exactly one of `employees` by name (case/spacing ignored); an unknown, ambiguous or
+    null name leaves it None, and the cage is still listed with RF's name as given.
+    available is False when RF's running list couldn't be read (cages is then []).
+    """
+    if status == 'feeding_unavailable':  # the feed just failed: don't hit RF again
+        return [], False
+    try:
+        cages = fetch_running_cages()
+    except RefeedingError as exc:
+        logger.warning('Running cages unavailable for staffing: %s', exc)
+        return [], False
+    if cages is None:
+        return [], False
+
+    dept_by_aisle = {}
+    for aisle in Aisle.objects.all():
+        number = normalise_aisle(aisle.name)
+        if number:
+            dept_by_aisle[number] = aisle.department_id
+
+    by_name = {}
+    for e in employees:
+        by_name.setdefault(_name_key(e.name), []).append(e)
+
+    result = []
+    for cage in cages:
+        matches = by_name.get(_name_key(cage['staff_name']), []) if cage['staff_name'] else []
+        employee = matches[0] if len(matches) == 1 else None
+        result.append({
+            **cage,
+            'department_id': dept_by_aisle.get(cage['aisle']),
+            'employee_id': employee.id if employee else None,
+            'employee_name': employee.name if employee else None,  # WF spelling of the matched name
+        })
+    return result, True
 
 
 def build_forecasts(date):
