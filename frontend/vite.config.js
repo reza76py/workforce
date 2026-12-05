@@ -8,9 +8,9 @@ export default defineConfig({
   // Django; in `npm run dev` Vite does the same, to the local Django on port 8000.
   server: {
     proxy: {
-      '/api': 'http://127.0.0.1:8000',
-      '/admin': 'http://127.0.0.1:8000',
-      '/static': 'http://127.0.0.1:8000',
+      '/api': 'http://127.0.0.1:8001',
+      '/admin': 'http://127.0.0.1:8001',
+      '/static': 'http://127.0.0.1:8001',
     },
   },
 })
