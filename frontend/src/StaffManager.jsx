@@ -180,25 +180,56 @@ function StaffManager() {
     }
   }
 
-  const remove = async (emp) => {
+  // Ids ticked for bulk delete. Only ids still in the list count (rows can vanish on reload).
+  const [selected, setSelected] = useState(() => new Set())
+  const [deleting, setDeleting] = useState(false)
+  const selectedIds = employees.filter((e) => selected.has(e.id)).map((e) => e.id)
+  const allSelected = employees.length > 0 && selectedIds.length === employees.length
+
+  const toggle = (id) =>
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(employees.map((e) => e.id)))
+
+  // One DELETE /api/employees/{id}/ per ticked employee, one at a time (SQLite in dev can
+  // reject simultaneous writes). A 404 means it's already gone, which counts as deleted.
+  const removeSelected = async () => {
+    const targets = employees.filter((e) => selected.has(e.id))
+    const n = targets.length
+    if (n === 0) return
     const ok = window.confirm(
-      `Delete ${emp.name}? This also removes their skills, task speeds and shift assignments. ` +
+      `Delete ${n} selected? This also removes their skills, task speeds and shift assignments. ` +
         'To keep their history, untick Active instead.',
     )
     if (!ok) return
-    setBusyId(emp.id)
+    setDeleting(true)
     setMessage(null)
-    try {
-      const res = await fetch(`${API}${emp.id}/`, { method: 'DELETE' })
-      if (!res.ok && res.status !== 404) return setMessage({ type: 'error', lines: await readErrors(res) })
-      setEmployees((prev) => prev.filter((x) => x.id !== emp.id))
-      if (editId === emp.id) cancelEdit()
-      setMessage({ type: 'success', lines: [`Deleted ${emp.name}.`] })
-    } catch (err) {
-      setMessage({ type: 'error', lines: [`Could not reach the server: ${err.message}`] })
-    } finally {
-      setBusyId(null)
+    const deleted = []
+    const failed = []
+    for (const emp of targets) {
+      try {
+        const res = await fetch(`${API}${emp.id}/`, { method: 'DELETE' })
+        if (res.ok || res.status === 404) deleted.push(emp)
+        else failed.push(`${emp.name}: ${(await readErrors(res)).join(' ')}`)
+      } catch (err) {
+        failed.push(`${emp.name}: could not reach the server (${err.message})`)
+      }
     }
+    const gone = new Set(deleted.map((e) => e.id))
+    setEmployees((prev) => prev.filter((x) => !gone.has(x.id)))
+    setSelected((prev) => new Set([...prev].filter((id) => !gone.has(id)))) // failures stay ticked
+    if (gone.has(editId)) cancelEdit()
+    const done = deleted.length ? [`Deleted ${deleted.length}: ${deleted.map((e) => e.name).join(', ')}.`] : []
+    setMessage(
+      failed.length
+        ? { type: 'error', lines: [...done, `Could not delete ${failed.length}:`, ...failed] }
+        : { type: 'success', lines: done },
+    )
+    setDeleting(false)
   }
 
   return (
@@ -235,9 +266,31 @@ function StaffManager() {
 
       {employees.length > 0 && (
         <form onSubmit={save}>
+          <div className="staff-bulk row-actions">
+            <button
+              type="button"
+              className="danger"
+              onClick={removeSelected}
+              disabled={selectedIds.length === 0 || deleting || busyId != null}
+            >
+              {deleting ? 'Deleting…' : `Delete selected (${selectedIds.length})`}
+            </button>
+          </div>
           <table className="staff-table">
             <thead>
               <tr>
+                <th className="select-cell">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all employees"
+                    checked={allSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = selectedIds.length > 0 && !allSelected
+                    }}
+                    onChange={toggleAll}
+                    disabled={deleting}
+                  />
+                </th>
                 <th>Name</th>
                 <th>Experience</th>
                 <th>Day</th>
@@ -245,20 +298,26 @@ function StaffManager() {
                 <th>End</th>
                 <th>Active</th>
                 <th>Edit</th>
-                <th>Delete</th>
               </tr>
             </thead>
             <tbody>
               {employees.map((emp) =>
                 emp.id === editId ? (
                   <tr key={emp.id} className="editing">
+                    <td className="select-cell">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${emp.name}`}
+                        checked={selected.has(emp.id)}
+                        onChange={() => toggle(emp.id)}
+                        disabled={deleting}
+                      />
+                    </td>
                     <EmployeeFields value={draft} onChange={setDraft} Wrap={Cell} />
                     <td className="row-actions">
                       <button type="submit" disabled={busyId === emp.id}>
                         {busyId === emp.id ? 'Saving…' : 'Save'}
                       </button>
-                    </td>
-                    <td className="row-actions">
                       <button type="button" className="secondary" onClick={cancelEdit}>
                         Cancel
                       </button>
@@ -266,6 +325,15 @@ function StaffManager() {
                   </tr>
                 ) : (
                   <tr key={emp.id} className={emp.active ? undefined : 'inactive'}>
+                    <td className="select-cell">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${emp.name}`}
+                        checked={selected.has(emp.id)}
+                        onChange={() => toggle(emp.id)}
+                        disabled={deleting}
+                      />
+                    </td>
                     <td>{emp.name}</td>
                     <td>{LABELS[emp.experience_level] ?? emp.experience_level}</td>
                     <td>{formatDay(emp.work_day)}</td>
@@ -275,16 +343,6 @@ function StaffManager() {
                     <td className="row-actions">
                       <button type="button" className="secondary" onClick={() => startEdit(emp)} disabled={busyId != null}>
                         Edit
-                      </button>
-                    </td>
-                    <td className="row-actions">
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={() => remove(emp)}
-                        disabled={busyId != null}
-                      >
-                        {busyId === emp.id ? 'Deleting…' : 'Delete'}
                       </button>
                     </td>
                   </tr>

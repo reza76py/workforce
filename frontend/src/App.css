@@ -144,6 +144,26 @@ th {
   color: #c0392b;
   border-color: #c0392b;
 }
+.row-actions button + button {
+  margin-left: 6px;
+}
+
+/* Bulk delete: tick rows, then one Delete button above the table. */
+.staff-bulk {
+  display: flex;
+  justify-content: flex-end;
+  width: auto;
+  margin-bottom: 8px;
+}
+.staff-table .select-cell {
+  width: 1%;
+  padding-right: 0;
+}
+.staff-table .select-cell input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+  cursor: pointer;
+}
 .row-actions button:disabled {
   opacity: 0.5;
   cursor: default;
