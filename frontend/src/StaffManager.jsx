@@ -9,7 +9,25 @@ const EXPERIENCE = [
 ]
 const LABELS = Object.fromEntries(EXPERIENCE)
 
-const EMPTY = { name: '', experience_level: 'medium', work_day: '', start_time: '', end_time: '', active: true }
+// Default shift for a new employee: today (browser's local date), 08:00 to 16:00.
+// The operator can change any of these before adding.
+const DEFAULT_START = '08:00'
+const DEFAULT_END = '16:00'
+
+function localToday() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// A fresh add-form, computed each time so "today" is still right after midnight.
+const newForm = () => ({
+  name: '',
+  experience_level: 'medium',
+  work_day: localToday(),
+  start_time: DEFAULT_START,
+  end_time: DEFAULT_END,
+  active: true,
+})
 
 // Turn DRF's {"field": ["msg"]} into readable lines.
 async function readErrors(res) {
@@ -100,7 +118,7 @@ function StaffManager() {
   const [employees, setEmployees] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
-  const [form, setForm] = useState(EMPTY)
+  const [form, setForm] = useState(newForm)
   const [adding, setAdding] = useState(false)
   const [editId, setEditId] = useState(null)
   const [draft, setDraft] = useState(null)
@@ -137,7 +155,7 @@ function StaffManager() {
       })
       if (!res.ok) return setMessage({ type: 'error', lines: await readErrors(res) })
       const created = await res.json()
-      setForm(EMPTY)
+      setForm(newForm())
       setMessage({ type: 'success', lines: [`Added ${created.name}.`] })
       await load()
     } catch (err) {
