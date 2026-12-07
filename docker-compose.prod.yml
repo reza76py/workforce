@@ -22,6 +22,10 @@ services:
       - mysql_data:/var/lib/mysql
     expose:
       - "3306"
+    # MySQL reachable from the server itself only (e.g. an SSH tunnel or a DB client on the host),
+    # never from the internet: bound to 127.0.0.1, host port 3307 -> container 3306.
+    ports:
+      - "127.0.0.1:3307:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 10s
