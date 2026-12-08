@@ -169,6 +169,73 @@ th {
   cursor: default;
 }
 
+/* ---- Staff page: dark theme ------------------------------------------------
+   Same palette as the Floor plan (--pv-* in PlanView.css). The light-theme variables
+   the rules above use are pointed at it here, so only the Staff page changes. */
+.staff-page {
+  --text: var(--pv-text);
+  --text-h: var(--pv-text);
+  --bg: var(--pv-bg);
+  --border: var(--pv-border);
+  --accent: var(--pv-surface-2);
+  --accent-bg: var(--pv-surface-2);
+
+  color-scheme: dark; /* native date/time pickers, selects and checkboxes render dark */
+  color: var(--pv-text);
+}
+#root:has(.staff-page) {
+  border: 0;
+}
+.staff-page .card {
+  background: var(--pv-surface);
+  border-color: var(--pv-border);
+  border-radius: var(--pv-radius);
+}
+.staff-page .demand-form label {
+  color: var(--pv-muted);
+}
+.staff-page .demand-form input,
+.staff-page .demand-form select,
+.staff-page .staff-table td input,
+.staff-page .staff-table td select {
+  color: var(--pv-text);
+  background: var(--pv-bg);
+  border-color: var(--pv-border);
+}
+/* Buttons look like the Floor plan's (Build forecast / Refresh). */
+.staff-page .demand-form button,
+.staff-page .row-actions button {
+  color: var(--pv-text);
+  background: var(--pv-surface-2);
+  border-color: var(--pv-border);
+}
+.staff-page .demand-form button:hover:not(:disabled),
+.staff-page .row-actions button:hover:not(:disabled) {
+  border-color: var(--pv-muted);
+}
+.staff-page .row-actions button.secondary,
+.staff-page .link-button {
+  color: var(--pv-text);
+  background: transparent;
+  border-color: var(--pv-border);
+}
+/* Delete: the Floor plan's red (offline banner / delete-department hover). */
+.staff-page .row-actions button.danger {
+  color: hsl(0, 70%, 78%);
+  background: transparent;
+  border-color: hsla(0, 60%, 55%, 0.6);
+}
+.staff-page .status.error {
+  color: hsl(0, 70%, 78%);
+}
+/* The Floor plan's "fresh cage" green (hue 120 in ageHue). */
+.staff-page .status.success {
+  color: hsl(120, 70%, 78%);
+}
+.staff-page .staff-table td {
+  color: var(--pv-text);
+}
+
 /* ---- History ------------------------------------------------------------- */
 .history-sub {
   margin: -4px 0 16px;

@@ -101,20 +101,28 @@ function Lane({ number, cage, assignment, runners = [], grouped = false, onClick
   const tint = laneStyle(cage)
   const style = grouped && tint ? { background: tint.background, color: tint.color } : tint
 
+  // Clickable (assign to the selected department) only when given onClick, i.e. while
+  // departments are being edited; otherwise a plain, non-interactive strip.
+  const interactive = onClick
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        onClick,
+        onKeyDown: (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onClick()
+          }
+        },
+      }
+    : {}
+
   const strip = (
     <div
       className={`lane ${cage ? 'has-cages' : 'empty'}${grouped ? ' in-group' : ''}`}
       style={style}
       title={title}
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onClick()
-        }
-      }}
+      {...interactive}
     >
       <span className="lane-head">
         <span className="lane-label">Aisle {number}</span>
@@ -221,7 +229,7 @@ function DepartmentGroup({ aisles, assignment, byAisle, runnersByAisle, onCageId
             assignment={assignment}
             runners={runnersByAisle[String(n)]}
             grouped
-            onClick={() => onToggle(n)}
+            onClick={onToggle ? () => onToggle(n) : undefined}
           />
         ))}
       </div>
@@ -449,6 +457,9 @@ function PlanView() {
   const [assignments, setAssignments] = useState({}) // "8" -> {department_id, department_name, color}
   const [activeId, setActiveId] = useState(null)
   const [hint, setHint] = useState(null)
+  // Off (default): the full plan, without the department bar (chips + add/edit/remove).
+  // On: that bar appears and aisles become clickable to assign. Display only.
+  const [editDepts, setEditDepts] = useState(false)
   const [staffing, setStaffing] = useState(null) // last /api/staffing/ response
   const [forecasts, setForecasts] = useState({}) // department id -> saved CageForecast for today
   const [building, setBuilding] = useState(false)
@@ -561,6 +572,11 @@ function PlanView() {
     setHint(null)
   }
 
+  const toggleEditDepts = () => {
+    if (editDepts) selectDepartment(null) // leaving edit mode: no department left selected
+    setEditDepts(!editDepts)
+  }
+
   const toggleAisle = async (number) => {
     const aisle = String(number)
     if (activeId == null) {
@@ -637,7 +653,7 @@ function PlanView() {
             number={first}
             cage={byAisle[String(first)]}
             runners={runnersByAisle[String(first)]}
-            onClick={() => toggleAisle(first)}
+            onClick={editDepts ? () => toggleAisle(first) : undefined}
           />
         )
       }
@@ -649,7 +665,7 @@ function PlanView() {
           byAisle={byAisle}
           runnersByAisle={runnersByAisle}
           onCageIds={onCageIds}
-          onToggle={toggleAisle}
+          onToggle={editDepts ? toggleAisle : undefined}
           people={staffRun[run.deptId] === run ? peopleByDept[run.deptId] : null}
           forecast={staffRun[run.deptId] === run ? forecasts[run.deptId] : null}
           active={staffRun[run.deptId] === run ? activeFor(run.deptId) : null}
@@ -671,6 +687,9 @@ function PlanView() {
           <button type="button" className="plan-refresh" onClick={load}>
             Refresh
           </button>
+          <button type="button" className="plan-refresh" aria-pressed={editDepts} onClick={toggleEditDepts}>
+            {editDepts ? 'Done editing' : 'Edit departments'}
+          </button>
         </div>
       </header>
 
@@ -680,23 +699,25 @@ function PlanView() {
         </p>
       )}
 
-      <DepartmentBar
-        departments={departments}
-        activeId={activeId}
-        onSelect={selectDepartment}
-        onCreated={(dept) => {
-          setDepartments((prev) => [...prev, dept].sort((a, b) => a.name.localeCompare(b.name)))
-          selectDepartment(dept.id)
-        }}
-        onChanged={(deletedId) => {
-          if (deletedId != null && deletedId === activeId) selectDepartment(null)
-          // Names, colours and aisle ownership may have changed: reload everything that shows them.
-          loadAssignments()
-          loadStaffing()
-          loadForecasts()
-        }}
-        hint={hint}
-      />
+      {editDepts && (
+        <DepartmentBar
+          departments={departments}
+          activeId={activeId}
+          onSelect={selectDepartment}
+          onCreated={(dept) => {
+            setDepartments((prev) => [...prev, dept].sort((a, b) => a.name.localeCompare(b.name)))
+            selectDepartment(dept.id)
+          }}
+          onChanged={(deletedId) => {
+            if (deletedId != null && deletedId === activeId) selectDepartment(null)
+            // Names, colours and aisle ownership may have changed: reload everything that shows them.
+            loadAssignments()
+            loadStaffing()
+            loadForecasts()
+          }}
+          hint={hint}
+        />
+      )}
 
       {loading && !data && <p className="plan-status">Loading live cage data…</p>}
 

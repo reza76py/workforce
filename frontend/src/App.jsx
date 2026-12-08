@@ -6,7 +6,7 @@ import './App.css'
 
 function StaffPage() {
   return (
-    <main className="page">
+    <main className="page staff-page">
       <StaffManager />
     </main>
   )

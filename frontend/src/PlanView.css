@@ -1,5 +1,6 @@
-/* Floor plan: dark theme, scoped to .plan-view. */
-.plan-view {
+/* Dark theme palette: the Floor plan, and the Staff page (App.css) which reuses it. */
+.plan-view,
+.staff-page {
   --pv-bg: #15180f;
   --pv-surface: #1e2217;
   --pv-surface-2: #272c1f;
@@ -8,7 +9,10 @@
   --pv-muted: #9aa48c;
   --pv-radius: 10px;
   --pv-shelf: #272c1f;
+}
 
+/* Floor plan: dark theme, scoped to .plan-view. */
+.plan-view {
   min-height: 100svh;
   box-sizing: border-box;
   padding: 20px;
@@ -19,7 +23,8 @@
 }
 
 /* Let the plan fill the window instead of the default centred column. */
-body:has(.plan-view) {
+body:has(.plan-view),
+body:has(.staff-page) {
   background: #15180f;
 }
 #root:has(.plan-view) {
@@ -53,6 +58,11 @@ body:has(.plan-view) {
 }
 .plan-refresh:hover {
   border-color: var(--pv-muted);
+}
+/* "Edit departments" while on. */
+.plan-refresh[aria-pressed='true'] {
+  border-color: var(--pv-muted);
+  box-shadow: 0 0 0 2px var(--pv-border);
 }
 
 .plan-status {
@@ -346,7 +356,8 @@ body:has(.plan-view) {
   color: hsl(0, 70%, 78%);
 }
 
-.lane {
+/* Only clickable while editing departments (the lane then has role="button"). */
+.lane[role='button'] {
   cursor: pointer;
 }
 .lane:focus-visible {
