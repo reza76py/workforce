@@ -26,7 +26,7 @@ WF endpoints RF calls (all **public GET, no auth**):
 | `GET /api/staffing/?date=YYYY-MM-DD` | `{ date, status: "ok"\|"feeding_unavailable", message, total_cage_minutes, departments: [{ department_id, department, color, cage_minutes, people: [{id,name}] }], unassigned: [{id,name}], running_cages: [{ cage_id, code, aisle, staff_name, department_id, employee_id, employee_name }], running_available }` (date optional, default today) |
 
 Notes:
-- WF places staff **per department, not per aisle**. `departments[].people` is the planned allocation and does not change when someone starts a cage.
+- WF places staff **per department, not per aisle**. `departments[].people` is the allocation by workload, except that a rostered person matched to a running cage (see `running_cages`) is placed only in that cage's department, which then needs one fewer from the rest of the roster; unmatched runners don't change it.
 - `running_cages` is live from RF (`/api/graph/running/`, see Direction 2): one entry per running cage, with RF's `staff_name` (null if the cage was started without a name), the cage's `aisle` number and its `department_id` (null if the aisle isn't assigned). `employee_id`/`employee_name` are set when `staff_name` matches exactly one employee rostered that day (case and spacing ignored); otherwise null. WF's floor plan shows a matched person at that cage's aisle instead of in their department group.
 - `running_available` is false when RF's running list couldn't be read (then `running_cages` is `[]`).
 - `status == "feeding_unavailable"` means WF couldn't reach RF for cage minutes, so everyone is in `unassigned` (and `running_cages` is `[]`).

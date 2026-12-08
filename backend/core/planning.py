@@ -97,21 +97,40 @@ def distribute_people_by_cage(available_count, date):
 def staff_departments_by_cage(date):
     """Distribute the active employees rostered on `date` (work_day == date) by live cage minutes.
 
-    Uses distribute_people_by_cage() for the per-department head counts, then fills
-    each department's slots with specific employees (name order for now; skills later).
+    Uses distribute_people_by_cage() for the per-department head counts. Rostered staff
+    actually running a cage in RF (staff_name matched to one employee, cage aisle mapped to
+    a department) are pinned to that department first; the department then needs that many
+    fewer, and the rest of the roster fills the remaining slots (name order; skills later).
+    Unmatched runners don't change the allocation.
     Staff with no work_day or a different day are left out entirely (not even 'unassigned').
-    Feeding down / no mapped cage minutes -> nobody placed, that day's roster in 'unassigned'.
+    Feeding down / no mapped cage minutes -> nobody placed by workload, the rest in 'unassigned'.
     """
     employees = list(Employee.objects.filter(active=True, work_day=date).order_by('name'))
     plan = distribute_people_by_cage(len(employees), date)
     departments = {d.name: d for d in Department.objects.all()}
+    running, running_available = _running_cages_with_people(employees, plan['status'])
 
-    queue = iter(employees)
+    # Pin each matched runner to the department of their (first) running cage.
+    known_dept_ids = {d.id for d in departments.values()}
+    pinned_dept = {}  # employee_id -> department_id
+    for cage in running:
+        if cage['employee_id'] is not None and cage['department_id'] in known_dept_ids:
+            pinned_dept.setdefault(cage['employee_id'], cage['department_id'])
+
+    # Each department's workload share minus its pinned runners; the free pool fills those
+    # needs (split in proportion if runners overfill a department, so no one gets too many).
+    dept_rows = [departments[row['department']] for row in plan['departments']]
+    pinned_count = [sum(1 for d_id in pinned_dept.values() if d_id == dept.id) for dept in dept_rows]
+    needs = [max(0, row['people'] - p) for row, p in zip(plan['departments'], pinned_count)]
+    free = [e for e in employees if e.id not in pinned_dept]
+    free_counts = _largest_remainder(min(len(free), sum(needs)), needs)
+
+    queue = iter(free)
     rows = []
-    for row in plan['departments']:
-        dept = departments[row['department']]
+    for row, dept, count in zip(plan['departments'], dept_rows, free_counts):
+        pinned = [{'id': e.id, 'name': e.name} for e in employees if pinned_dept.get(e.id) == dept.id]
         # range first: zip stops before pulling an extra employee off the queue.
-        people = [{'id': e.id, 'name': e.name} for _, e in zip(range(row['people']), queue)]
+        people = pinned + [{'id': e.id, 'name': e.name} for _, e in zip(range(count), queue)]
         rows.append({
             'department_id': dept.id,
             'department': dept.name,
@@ -121,7 +140,6 @@ def staff_departments_by_cage(date):
         })
 
     unassigned = [{'id': e.id, 'name': e.name} for e in queue]
-    running, running_available = _running_cages_with_people(employees, plan['status'])
 
     return {
         'date': plan['date'],
@@ -130,8 +148,8 @@ def staff_departments_by_cage(date):
         'total_cage_minutes': plan['total_cage_minutes'],
         'departments': rows,
         'unassigned': unassigned,
-        # Live from RF: who is running which cage, where. The allocation above is unchanged;
-        # this only says which of those people (by employee_id) are on a cage right now.
+        # Live from RF: who is running which cage, where. Matched runners (employee_id set,
+        # department_id known) are already placed in that department above.
         'running_cages': running,
         'running_available': running_available,
     }
@@ -173,7 +191,9 @@ def _running_cages_with_people(employees, status):
 
     result = []
     for cage in cages:
-        matches = by_name.get(_name_key(cage['staff_name']), []) if cage['staff_name'] else []
+        name = cage['staff_name']
+        # RF's placeholder for a cage started without a name never matches anyone.
+        matches = by_name.get(_name_key(name), []) if name and _name_key(name) != 'no name' else []
         employee = matches[0] if len(matches) == 1 else None
         result.append({
             **cage,
